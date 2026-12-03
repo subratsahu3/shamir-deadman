@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shamir Deadman — GF(256) Secret Sharing &amp; Time-Lock Vault</title>
+  <style>
+    :root {
+      --bg: #070b14; --panel: #101829; --panel-2: #162138; --border: #253452;
+      --text: #e6edf7; --muted: #8ea2c2; --accent: #38bdf8; --green: #2ec4b6;
+      --amber: #ffd166; --red: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: radial-gradient(circle at top left, #1b1b3a, var(--bg) 55%); color: var(--text); min-height: 100vh; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+    nav { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+    .brand { font-weight: 800; font-size: 1.15rem; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
+    .nav-links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .nav-link, .btn-ghost { color: var(--text); text-decoration: none; font-size: 0.84rem; font-weight: 600; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); cursor: pointer; }
+    .nav-link:hover, .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+    .btn { background: linear-gradient(135deg, #2ec4b6, #38bdf8); color: #050811; font-weight: 700; border: none; border-radius: 8px; padding: 8px 14px; font-size: 0.85rem; cursor: pointer; }
+    h1 { margin: 0 0 6px; font-size: 1.85rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: 0 10px 28px rgba(0,0,0,0.28); margin-top: 16px; }
+    textarea, input[type="text"], input[type="number"] { width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-family: ui-monospace, Consolas, monospace; font-size: 0.84rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .share-item { display: flex; gap: 8px; align-items: center; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-family: ui-monospace, monospace; font-size: 0.78rem; word-break: break-all; }
+    .share-item input { width: auto; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }
+    .b-arm { background: rgba(46,196,182,0.15); color: var(--green); border: 1px solid rgba(46,196,182,0.45); }
+    .b-trig { background: rgba(255,77,109,0.16); color: var(--red); border: 1px solid rgba(255,77,109,0.45); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <div class="brand"><span class="dot"></span><span>SHAMIR DEADMAN</span></div>
+      <div class="nav-links">
+        <a class="nav-link" href="https://github.com/subratsahu3/shamir-deadman" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="nav-link" href="https://subratsahu3.github.io/" target="_blank" rel="noopener">Author Portal</a>
+      </div>
+    </nav>
+
+    <h1>GF(256) Shamir Secret Sharing &amp; Dead-Man Switch Vault</h1>
+    <div class="sub">100% client-side using Web Crypto (<span class="mono">crypto.getRandomValues</span> + SHA-256). Generates verifiable <span class="mono">sdm1:</span> shares directly compatible with the Python CLI.</div>
+
+    <div class="grid-2">
+      <div class="card" style="margin-top:0;">
+        <strong>1. Split Secret into K-of-N Shares</strong>
+        <div class="sub" style="margin:6px 0;">Secret text or recovery key:</div>
+        <textarea id="secret-in" rows="3">vault-master-key: alpha-9182-bravo-4471-charlie</textarea>
+        <div class="row">
+          <div style="flex:1;"><div class="sub">Threshold (K)</div><input id="k-in" type="number" min="2" max="10" value="3" /></div>
+          <div style="flex:1;"><div class="sub">Total Shares (N)</div><input id="n-in" type="number" min="2" max="12" value="5" /></div>
+          <button class="btn" id="btn-split" type="button" style="margin-top:18px;">Generate Shares</button>
+        </div>
+        <div id="shares-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card" style="margin-top:0;">
+        <strong>2. Combine &amp; Verify Selected Shares</strong>
+        <div class="sub" style="margin:6px 0;">Check/uncheck shares on the left (or paste <span class="mono">sdm1:</span> shares below) and reconstruct:</div>
+        <textarea id="combine-in" rows="6"></textarea>
+        <div class="row">
+          <button class="btn" id="btn-combine" type="button">Reconstruct Secret</button>
+          <span id="combine-status" class="sub"></span>
+        </div>
+        <div class="sub" style="margin-top:10px;">Recovered output:</div>
+        <textarea id="recovered-out" rows="3" readonly></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <strong>3. Dead-Man Switch Heartbeat Simulator</strong>
+        <span id="dm-badge" class="badge b-arm">ARMED</span>
+      </div>
+      <div class="row">
+        <div style="flex:1;min-width:180px;"><div class="sub">Check-In Window (hours)</div><input id="dm-win" type="number" min="1" max="720" value="24" /></div>
+        <div style="flex:1;min-width:180px;"><div class="sub">Max Missed Windows</div><input id="dm-max" type="number" min="1" max="30" value="3" /></div>
+        <div style="flex:2;min-width:220px;"><div class="sub">Hours Elapsed Since Last Signed Check-In: <strong id="dm-hrs-lbl">30h</strong></div><input id="dm-hrs" type="range" min="0" max="140" value="30" style="width:100%;" /></div>
+      </div>
+      <div id="dm-msg" class="sub" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <script>
+    function gfMul(a, b) {
+      let res = 0;
+      while (b) {
+        if (b & 1) res ^= a;
+        const hi = a & 0x80;
+        a = (a << 1) & 0xff;
+        if (hi) a ^= 0x1b;
+        b >>= 1;
+      }
+      return res;
+    }
+    function gfPow(base, exp) {
+      let res = 1;
+      while (exp > 0) {
+        if (exp & 1) res = gfMul(res, base);
+        base = gfMul(base, base);
+        exp >>= 1;
+      }
+      return res;
+    }
+    function gfInv(a) {
+      if (a === 0) throw new Error('GF(256) division by zero');
+      return gfPow(a, 254);
+    }
+    function evalPoly(coeffs, x) {
+      let y = 0;
+      for (let i = coeffs.length - 1; i >= 0; i--) y = gfMul(y, x) ^ coeffs[i];
+      return y;
+    }
+    function lagrangeAtZero(pts) {
+      let acc = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [xi, yi] = pts[i];
+        let num = 1, den = 1;
+        for (let j = 0; j < pts.length; j++) {
+          if (i === j) continue;
+          num = gfMul(num, pts[j][0]);
+          den = gfMul(den, xi ^ pts[j][0]);
+        }
+        acc ^= gfMul(yi, gfMul(num, gfInv(den)));
+      }
+      return acc;
+    }
+
+    function toUrlB64(bytes) {
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function fromUrlB64(str) {
+      const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (str.length % 4)) % 4);
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    async function sha256Bytes(bytes) {
+      const buf = await crypto.subtle.digest('SHA-256', bytes);
+      return new Uint8Array(buf);
+    }
+    async function shareTag(threshold, x, yBytes, digest8) {
+      const payload = new Uint8Array(2 + digest8.length + yBytes.length);
+      payload[0] = threshold; payload[1] = x;
+      payload.set(digest8, 2);
+      payload.set(yBytes, 2 + digest8.length);
+      const h = await sha256Bytes(payload);
+      return Array.from(h.slice(0, 4)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    let generatedShares = [];
+
+    async function doSplit() {
+      const secret = document.getElementById('secret-in').value;
+      const k = Number(document.getElementById('k-in').value);
+      const n = Number(document.getElementById('n-in').value);
+      if (!secret) return alert('Enter a secret first');
+      if (k < 2 || k > n || n > 255) return alert('Require 2 <= K <= N <= 255');
+
+      const raw = new TextEncoder().encode(secret);
+      const digest8 = (await sha256Bytes(raw)).slice(0, 8);
+      const yBufs = Array.from({ length: n }, () => new Uint8Array(raw.length));
+      const rand = new Uint8Array(k - 1);
+
+      for (let bi = 0; bi < raw.length; bi++) {
+        crypto.getRandomValues(rand);
+        const coeffs = [raw[bi], ...rand];
+        for (let si = 0; si < n; si++) yBufs[si][bi] = evalPoly(coeffs, si + 1);
+      }
+
+      generatedShares = [];
+      const b64d = toUrlB64(digest8);
+      for (let si = 0; si < n; si++) {
+        const x = si + 1;
+        const tag = await shareTag(k, x, yBufs[si], digest8);
+        generatedShares.push(`sdm1:${k}:${x}:${b64d}:${toUrlB64(yBufs[si])}:${tag}`);
+      }
+
+      document.getElementById('shares-list').innerHTML = generatedShares.map((s, idx) => `
+        <label class="share-item">
+          <input type="checkbox" class="sh-cb" data-idx="${idx}" ${idx < k ? 'checked' : ''} />
+          <span>${s}</span>
+        </label>
+      `).join('');
+      document.querySelectorAll('.sh-cb').forEach(cb => cb.addEventListener('change', syncCheckedShares));
+      syncCheckedShares();
+    }
+
+    function syncCheckedShares() {
+      const picked = [];
+      document.querySelectorAll('.sh-cb').forEach(cb => {
+        if (cb.checked) picked.push(generatedShares[Number(cb.dataset.idx)]);
+      });
+      document.getElementById('combine-in').value = picked.join('\n');
+      doCombine();
+    }
+
+    async function doCombine() {
+      const lines = document.getElementById('combine-in').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const status = document.getElementById('combine-status');
+      const outBox = document.getElementById('recovered-out');
+      try {
+        if (!lines.length) throw new Error('Select or paste shares');
+        const parsed = [];
+        for (const s of lines) {
+          const parts = s.split(':');
+          if (parts.length !== 6 || parts[0] !== 'sdm1') throw new Error('Malformed share prefix');
+          const t = Number(parts[1]), x = Number(parts[2]);
+          const d8 = fromUrlB64(parts[3]), y = fromUrlB64(parts[4]);
+          const expected = await shareTag(t, x, y, d8);
+          if (expected !== parts[5]) throw new Error(`Checksum mismatch on share x=${x}`);
+          parsed.push({ t, x, d8, y });
+        }
+        const t = parsed[0].t;
+        const len = parsed[0].y.length;
+        const byX = new Map();
+        for (const p of parsed) {
+          if (p.t !== t || p.y.length !== len) throw new Error('Incompatible share group');
+          byX.set(p.x, p.y);
+        }
+        if (byX.size < t) throw new Error(`Need ${t} distinct shares, have ${byX.size}`);
+        const chosen = Array.from(byX.entries()).slice(0, t);
+        const raw = new Uint8Array(len);
+        for (let bi = 0; bi < len; bi++) {
+          raw[bi] = lagrangeAtZero(chosen.map(([x, y]) => [x, y[bi]]));
+        }
+        const dCheck = (await sha256Bytes(raw)).slice(0, 8);
+        if (toUrlB64(dCheck) !== toUrlB64(parsed[0].d8)) throw new Error('SHA-256 verification failed');
+        outBox.value = new TextDecoder().decode(raw);
+        status.style.color = 'var(--green)';
+        status.textContent = `Verified & recovered from ${chosen.length} shares.`;
+      } catch (err) {
+        outBox.value = '';
+        status.style.color = 'var(--red)';
+        status.textContent = err.message;
+      }
+    }
+
+    function updateDeadman() {
+      const win = Math.max(1, Number(document.getElementById('dm-win').value));
+      const maxM = Math.max(1, Number(document.getElementById('dm-max').value));
+      const hrs = Number(document.getElementById('dm-hrs').value);
+      document.getElementById('dm-hrs-lbl').textContent = `${hrs}h`;
+      const missed = Math.floor(hrs / win);
+      const trig = missed >= maxM;
+      const badge = document.getElementById('dm-badge');
+      badge.className = 'badge ' + (trig ? 'b-trig' : 'b-arm');
+      badge.textContent = trig ? 'TRIGGERED (RECOVERABLE)' : 'ARMED';
+      document.getElementById('dm-msg').textContent =
+        `Missed check-in windows: ${missed} / ${maxM}. ${trig ? 'Dead-man threshold exceeded: designated contacts may combine K shares.' : 'Owner check-ins healthy: recovery remains locked.'}`;
+    }
+
+    document.getElementById('btn-split').addEventListener('click', doSplit);
+    document.getElementById('btn-combine').addEventListener('click', doCombine);
+    ['dm-win', 'dm-max', 'dm-hrs'].forEach(id => document.getElementById(id).addEventListener('input', updateDeadman));
+
+    doSplit();
+    updateDeadman();
+  </script>
+</body>
+</html>

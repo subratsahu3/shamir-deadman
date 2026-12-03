@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shamir-deadman"
+version = "0.1.0"
+description = "Zero-dependency GF(256) Shamir Secret Sharing and cryptographic dead-man switch recovery vault"
+readme = "README.md"
+authors = [{ name = "Subrat Sahu", email = "subratsahu195@gmail.com" }]
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+shamir-deadman = "shamir_deadman.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
